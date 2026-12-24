@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>交班</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #e6d3b1; cursor: none; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; opacity: 0; transition: opacity 1.6s ease; }
+  #stage.on { opacity: 1; }
+  #stage canvas { position: absolute; left: 0; top: 0; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><filter id="rough" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="3" seed="4" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="4" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
+<div id="stage"></div>
+<script src="art.js"></script>
+<script src="room.js"></script>
+<script src="sky.js"></script>
+<script src="cats.js"></script>
+<script>
+'use strict';
+// 參數：?side=left 或 right；預覽頁會用 postMessage 調整時間
+const Q = new URLSearchParams(location.search), SIDE = Q.get('side') === 'right' ? 1 : 0;
+const FPS = clamp(+Q.get('fps') || 30, 5, 60);
+let offset = +Q.get('offset') || 0, sky = { hour: Q.has('hour') ? +Q.get('hour') : null, sky: Q.has('sky') ? +Q.get('sky') : null };
+const now = () => Date.now() / 1000 + offset;
+if (Q.has('u')) { let k = shiftIndex(now()) + 1; if ((k & 1) !== (+Q.get('wake') & 1)) k++; offset = shiftAt(k) + +Q.get('u') - Date.now() / 1000; }   // 測試用：?wake=0&u=20 = 黑貓醒來後第 20 秒
+
+const stage = document.getElementById('stage');
+function fit() { const s = Math.max(innerWidth / W, innerHeight / H); stage.style.transform = `translate(${(innerWidth - W * s) / 2}px,${(innerHeight - H * s) / 2}px) scale(${s})`; }
+addEventListener('resize', fit); fit();
+const add = (c, x = 0, y = 0) => { c.style.left = x + 'px'; c.style.top = y + 'px'; stage.append(c); return c; };
+
+makeTextures();
+const light = paintLight(SIDE);
+// 光和紙紋直接畫進各個圖層，畫面少疊幾層，顯示卡比較輕鬆
+const lit = c => { const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.drawImage(light, 0, 0); g.globalCompositeOperation = 'source-over'; return c; };
+const part = (c, x, y, w, h) => { const o = canvas(w, h); o.getContext('2d').drawImage(c, -x, -y); return add(o, x, y); };
+const outside = new Outside(SIDE, light); add(outside.c, outside.ox, outside.oy);
+add(lit(paintRoom(SIDE)));
+// 貓的畫布只有需要的大小；左邊黑貓、右邊白貓
+const CAT = { x: SIDE ? HOME[1] - W : HOME[0], w: 860, h: 570, foot: 500, size: 1.04 };
+const cat = canvas(CAT.w, CAT.h), cg = cat.getContext('2d'); add(cat, CAT.x - CAT.w / 2, SEAT + 4 - CAT.foot);
+if (SIDE) part(lit(paintFront(SIDE)), 1040, 570, 880, 510);
+// 另一隻貓轉身時，尾巴會越過兩台螢幕的交界：超出的那一小段由這邊接著畫
+const TIP = 110, tip = canvas(TIP, CAT.h), tg = tip.getContext('2d'); add(tip, SIDE ? 0 : W - TIP, SEAT + 4 - CAT.foot); let tipOn = false;
+function drawTip(t) {
+  const o = 1 - SIDE, a = acting(o, t), x = HOME[o] + a.gx * CAT.size * (o ? -1 : 1), on = Math.abs(x - W) < 500 && (a.d < 0 || !!a.p.plan || (!a.waking && a.u > 29 && a.u < 42));   // 只在轉身、走回去和伸懶腰時才需要
+  if (!on && !tipOn) return; tipOn = on;
+  tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(0, 0, TIP, CAT.h); if (!on) return;
+  tg.translate(x - SIDE * W - (SIDE ? 0 : W - TIP), CAT.foot); tg.scale((o ? -CAT.size : CAT.size) * a.d, CAT.size); drawCat(tg, o ? 'white' : 'black', a);
+}
+const steam = canvas(120, 190), sg = steam.getContext('2d'); if (SIDE) add(steam, 3222 - W - 48, 674);
+
+function drawSteam(t) {
+  sg.clearRect(0, 0, 120, 190); sg.lineCap = 'round'; sg.strokeStyle = pencil(sg, '#fffaf0');
+  for (let i = 0; i < 3; i++) { const ph = (t * .16 + i / 3) % 1, x = 48 + i * 12; for (let k = 0; k < 7; k++) { const y0 = 180 - ph * 90 - k * 9; sg.globalAlpha = Math.sin(ph * Math.PI) * Math.sin((k + .5) / 7 * Math.PI); sg.lineWidth = 7; sg.beginPath(); sg.moveTo(x + Math.sin(y0 * .055 + i * 2 + t * .5) * 9, y0); sg.lineTo(x + Math.sin((y0 - 9) * .055 + i * 2 + t * .5) * 9, y0 - 9); sg.stroke(); } }
+  sg.globalAlpha = 1;
+}
+let moved = 0;
+function render(dt, t) {
+  outside.step(dt, t, sky); drawTip(t);
+  const a = acting(SIDE, t), mx = Math.round(a.gx * CAT.size * (SIDE ? -1 : 1) * 2) / 2; if (mx !== moved) { moved = mx; cat.style.transform = `translate(${mx}px,0)`; }   // 走動時整張小畫布跟著移
+  cg.setTransform(1, 0, 0, 1, 0, 0); cg.clearRect(0, 0, CAT.w, CAT.h);
+  cg.translate(CAT.w / 2, CAT.foot); cg.scale((SIDE ? -CAT.size : CAT.size) * a.d, CAT.size);
+  drawCat(cg, SIDE ? 'white' : 'black', a);
+  if (SIDE) drawSteam(t);
+}
+const tell = s => { if (window.chrome && chrome.webview) chrome.webview.postMessage(s); };
+addEventListener('error', e => tell('錯誤 ' + e.message + ' ' + e.filename + ':' + e.lineno));
+let last = 0, frames = 0, cost = 0, first = 0;
+function loop(ms) {
+  requestAnimationFrame(loop);
+  if (ms - last < 1000 / FPS - 2) return;
+  const dt = Math.min(.1, (ms - last) / 1000); last = ms;
+  const a = performance.now(); render(dt, now()); cost += performance.now() - a;
+  if (!first) { first = ms; tell('第一張畫面，準備花了 ' + Math.round(a) + ' ms'); }
+  if (++frames === 600) { tell('每秒 ' + (frames * 1000 / (ms - first)).toFixed(1) + ' 張，每張 ' + (cost / frames).toFixed(1) + ' ms，視窗 ' + innerWidth + 'x' + innerHeight + ' @' + devicePixelRatio); }
+}
+addEventListener('message', e => { if (e.data && typeof e.data.offset === 'number') { offset = e.data.offset; if (e.data.sky) sky = e.data.sky; } });
+requestAnimationFrame(() => { requestAnimationFrame(loop); if (Q.has('still')) stage.style.transition = 'none'; stage.classList.add('on'); });
+</script>
+</body>
+</html>

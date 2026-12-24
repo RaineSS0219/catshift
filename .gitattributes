@@ -1,0 +1,4 @@
+* text=auto
+*.scr binary
+*.exe binary
+*.dll binary

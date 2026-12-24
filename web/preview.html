@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>「交班」預覽</title>
+<style>
+  body { margin: 0; min-height: 100vh; background: #14182e; color: #e9e2d2; font: 15px/1.6 "Microsoft JhengHei UI", "Microsoft JhengHei", sans-serif; display: flex; flex-direction: column; }
+  .view { display: flex; width: 100%; }
+  iframe { border: 0; width: 50%; aspect-ratio: 16/9; pointer-events: none; }
+  .bar { padding: 16px 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  button { font: inherit; color: #1b2040; background: #f0c17c; border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+  button:hover { background: #ffd899; } button:focus-visible { outline: 3px solid #a9c0e6; outline-offset: 2px; }
+  #s { margin-left: auto; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<div class="view"><iframe id="l" src="scene.html?side=left" title="左螢幕"></iframe><iframe id="r" src="scene.html?side=right" title="右螢幕"></iframe></div>
+<div class="bar">
+  <button data-u="-3">看一次完整交班</button><button data-u="19">對看</button><button data-u="31">伸懶腰</button><button data-u="49" data-go="0">走下坐墊</button><button data-u="40" data-go="1">走回坐墊睡覺</button><button data-u="lick">舔手</button><button data-u="62">醒著的小動作</button><button data-u="now">回到現在的時間</button>
+  <span id="s"></span>
+</div>
+<div class="bar">
+  <span>窗外：</span><button data-h="6.4">清晨</button><button data-h="12">白天</button><button data-h="17.2">黃昏</button><button data-h="21">夜晚</button><button data-w="0">晴</button><button data-w="1">陰</button><button data-w="2">雨</button><button data-real>依現在時間和隨機天氣</button>
+</div>
+<script src="art.js"></script><script src="cats.js"></script>
+<script>
+'use strict';
+let offset = 0, cat = 1, sky = { hour: null, sky: null }; const now = () => Date.now() / 1000 + offset;
+const send = () => { for (const f of [l, r]) f.contentWindow.postMessage({ offset, sky }, '*'); };
+document.querySelectorAll('[data-h],[data-w],[data-real]').forEach(b => b.onclick = () => { sky = 'real' in b.dataset ? { hour: null, sky: null } : b.dataset.h ? { ...sky, hour: +b.dataset.h } : { ...sky, sky: +b.dataset.w }; send(); });
+document.querySelectorAll('[data-u]').forEach(b => b.onclick = () => {
+  if (b.dataset.u === 'now') offset = 0; else if (b.dataset.u === 'lick') { const up = t => (acting(cat, t).p.arm || 0) > .5; let t = now() + 3; cat = 1 - cat; while (up(t) || !up(t + 1)) t += 1; offset += t - 2 - now(); }   // 每按一次換一隻貓
+  else { let k = shiftIndex(now()) + 1; if (b.dataset.go) while (!goes(k - b.dataset.go, (k - b.dataset.go) & 1)) k++; offset += shiftAt(k) + +b.dataset.u - now(); }
+  send();
+});
+l.onload = r.onload = send;
+setInterval(() => { const t = now(), k = shiftIndex(t), u = t - shiftAt(k), left = Math.round(shiftAt(k + 1) - t), who = ['黑貓', '白貓']; s.textContent = u < INTRO + 8 ? `交班中：${who[k & 1]}醒來，${who[1 - (k & 1)]}準備去睡` : `${who[k & 1]}值班中，下次交班還有 ${Math.floor(left / 60)} 分 ${String(left % 60).padStart(2, '0')} 秒`; }, 250);
+</script>
+</body>
+</html>
