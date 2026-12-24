@@ -1,4 +1,4 @@
-# CatShift (交班)
+# CatShift
 
 ![A black cat sleeping on the left screen and a white cat keeping watch on the right, with a night sky outside the window](docs/screenshot.jpg)
 
